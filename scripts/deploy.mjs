@@ -18,6 +18,9 @@
 // 3. Propagates the real exit code. Piping firebase's output (e.g. `| tail`) masks a
 //    failed deploy as exit 0, which has already caused a failure to be reported as
 //    success once.
+//
+// Extra arguments are passed through: `npm run deploy -- --dry-run` builds and bundles
+// without deploying. Until 2026-12 they were dropped, so that command did a REAL deploy.
 
 import { rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -32,7 +35,7 @@ console.log(`cleared ${CACHES.join(", ")}`);
 
 const result = spawnSync(
   "firebase",
-  ["deploy", "--only", "hosting", "--project", "mootek-consulting"],
+  ["deploy", "--only", "hosting", "--project", "mootek-consulting", ...process.argv.slice(2)],
   {
     stdio: "inherit",
     shell: true,
