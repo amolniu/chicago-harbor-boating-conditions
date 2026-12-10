@@ -21,12 +21,24 @@
 //
 // Extra arguments are passed through: `npm run deploy -- --dry-run` builds and bundles
 // without deploying. Until 2026-12 they were dropped, so that command did a REAL deploy.
+// Without the `--`, npm keeps `--dry-run` for itself and only sets npm_config_dry_run,
+// so that is honoured too. Arguments go through a shell (firebase is a .cmd on Windows),
+// which would split on spaces and run `&`/`|`, so anything beyond plain flags is refused.
 
 import { rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const CACHES = [".next/dev", ".next/cache"];
 const DISCOVERY_TIMEOUT_S = "180";
+
+const extra = process.argv.slice(2);
+if (process.env.npm_config_dry_run === "true" && !extra.includes("--dry-run")) extra.push("--dry-run");
+const unsafe = extra.filter((a) => !/^[\w@:=.,/+-]+$/.test(a));
+if (unsafe.length) {
+  console.error(`deploy: refusing argument(s) a shell would split or run: ${unsafe.map((a) => JSON.stringify(a)).join(" ")}`);
+  process.exit(2);
+}
+if (extra.includes("--dry-run")) console.log("dry run: building and bundling only, nothing is deployed");
 
 for (const dir of CACHES) {
   rmSync(dir, { recursive: true, force: true });
@@ -35,7 +47,7 @@ console.log(`cleared ${CACHES.join(", ")}`);
 
 const result = spawnSync(
   "firebase",
-  ["deploy", "--only", "hosting", "--project", "mootek-consulting", ...process.argv.slice(2)],
+  ["deploy", "--only", "hosting", "--project", "mootek-consulting", ...extra],
   {
     stdio: "inherit",
     shell: true,
