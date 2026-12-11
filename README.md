@@ -311,6 +311,26 @@ Firebase ignores `next build`'s exit code, so run `npm run build` first and chec
 - **`next.config.mjs`, not `.ts`:** the frameworks adapter compiles a `.ts` config to CommonJS
   that the deployed Next can't read, which silently dropped every setting in production. The
   image optimizer is off there (`images.unoptimized`); the app never uses `next/image`.
+- **One Next server per instance (`lib/prepareOnce.mjs`):** the adapter (firebase-frameworks,
+  latest 0.11.8) calls `prepare()` on every request, and in Next 16 each call builds a new
+  router server that is never freed (~70 KB and ~10 ms per request). `next.config.mjs` patches
+  `prepare()` to run once, inside the deployed function only. After a deploy, check the logs:
+  one `prepare-once: … runs once per instance` line per instance, and no
+  `prepare-once: NOT installed`, `NOT patched` or `… uncaughtException listeners — Next is being
+  rebuilt per request` warning (the function checks the listener count every minute and warns
+  past 150). Don't go by `MaxListenersExceededWarning`: Node prints it once per process, and a
+  cold start can trip it legitimately (requests that arrive before the config loads still build
+  a server each). If the deploy output says `Unable to bundle next.config.mjs`, firebase-tools
+  shipped the config unbundled — the site still works, without the patch. `npm test` fails if a
+  Next upgrade drops `prepare()`/`getInit()` or lets `getInit()` succeed before `prepare()`.
+- **Old versions stay reachable:** every deploy pins its Hosting version to a Cloud Run traffic
+  tag (`fh-<version>`), and the previous tags are never removed, so old revisions — with their
+  old code, config and runtime account — still answer at `https://fh-<version>---ssrchicagoharborsailing-….run.app`.
+  47 were removed on 2026-12-11. To clear them again, keep only the live release's tag:
+  `gcloud run services update-traffic ssrchicagoharborsailing --region=us-central1 --project=mootek-consulting --remove-tags=<old tags>`.
+  The cost: a console rollback to one of those versions would release a config pointing at a tag
+  that no longer exists, so don't use it for them — redeploy instead (or keep the previous
+  release's tag too, if you want one-click rollback).
 - **Auth and Firestore** live in a *separate* Firebase project (`chicago-harbor-sailing-app`),
   default database, rules allowing each user only their own `users/{uid}` document. The deploy
   wrapper doesn't touch them; deploy rules to that project:
@@ -426,6 +446,13 @@ of them are reporting right now.
 - Neighbour stations are measured once (`NEIGHBOR_STATIONS`), not re-checked: the validator
   tests each harbor's own source, not the stations it would borrow from.
 - Some copy still says "sailor" / "sail window" where it should be craft-neutral.
+- **Instances ran out of memory under bursts** (2026-12-11, verification traffic): 22–90 rapid
+  requests, mostly `/api/harbor/<id>/history`, took an instance past 512 MiB on both the
+  Next 16.2 and 16.5 revisions. The per-request server rebuild (see Operations › Deploy) is a
+  real leak but measured far too small to explain that, and the database-backed history path
+  can't be reproduced locally without production credentials. Non-empty history is now
+  CDN-cached for 30 minutes, which keeps repeat views off the function; watch `Memory limit` logs
+  after deploys.
 
 ## Roadmap
 

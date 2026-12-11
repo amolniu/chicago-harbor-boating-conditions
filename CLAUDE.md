@@ -34,6 +34,9 @@ paddleboards too (`BoatProfile.craft`), and the copy is deliberately craft-neutr
 - `lib/stationHealth.ts` + `lib/health.ts` + `/health` — is every data column we depend on still
   reporting? Severity is context-aware; capability is **declared** in `SENSORLESS`, never inferred.
 - `lib/brand.ts` — product name/tagline in one place; expected to change again.
+- `lib/prepareOnce.mjs` — stops firebase-frameworks rebuilding Next's server on every request
+  (a leak); wired from `next.config.mjs`, active only in the deployed function. Keep that import
+  dynamic and guarded (README › Deploy says why).
 - `lib/ndbc.ts` / `lib/nws.ts` — **server-only** source fetchers (NDBC has no CORS).
 - `lib/conditions.ts` — assembles per-harbor `Conditions` and persists snapshots.
 - `db/` — Drizzle schema + Neon client, **optional** (gated on `DATABASE_URL`).
