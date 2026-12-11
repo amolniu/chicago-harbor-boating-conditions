@@ -290,7 +290,9 @@ npm run deploy
 **Always `npm run deploy`, never bare `firebase deploy`.** The wrapper (`scripts/deploy.mjs`)
 clears `.next/dev` and `.next/cache` (a stale 580 MB dev cache once doubled the upload and the
 deploy time), raises Firebase's 10 s SSR-discovery timeout to 180 s, and exits with Firebase's
-real status — piping the bare command's output once masked a failed deploy as success.
+real status — piping the bare command's output once masked a failed deploy as success. Extra
+arguments pass through, so `npm run deploy -- --dry-run` builds and bundles without deploying.
+Firebase ignores `next build`'s exit code, so run `npm run build` first and check it passes.
 
 - **Runtime:** Node 22 (`package.json` engines; firebase-tools maps it to `nodejs22` and
   refuses to deploy a decommissioned runtime). Google stops patching Node 22 on 2027-04-30.
@@ -299,6 +301,16 @@ real status — piping the bare command's output once masked a failed deploy as 
   check the poll's per-attempt failures and `Memory limit` log lines, not just that pages load.
 - **Env:** the deploy copies `.env` into the function, and each key becomes a Cloud Run
   environment variable.
+- **Runtime identity:** the function runs as `harbor-ssr@mootek-consulting.iam.gserviceaccount.com`
+  (`frameworksBackend.serviceAccount`), which deliberately holds **no** project roles: the server
+  calls only public NOAA/NWS/GLOS/Open-Meteo HTTPS APIs and Neon through `DATABASE_URL`, and
+  Cloud Run collects stdout/stderr without one. It replaced the default compute account, which
+  has Editor on the whole project. The account must exist before a deploy, or the function
+  update fails. The default compute account is still the *build* account, and the runtime of the
+  project's other SSR functions, so leave its roles alone.
+- **`next.config.mjs`, not `.ts`:** the frameworks adapter compiles a `.ts` config to CommonJS
+  that the deployed Next can't read, which silently dropped every setting in production. The
+  image optimizer is off there (`images.unoptimized`); the app never uses `next/image`.
 - **Auth and Firestore** live in a *separate* Firebase project (`chicago-harbor-sailing-app`),
   default database, rules allowing each user only their own `users/{uid}` document. The deploy
   wrapper doesn't touch them; deploy rules to that project:

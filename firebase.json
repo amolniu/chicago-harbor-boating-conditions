@@ -6,7 +6,8 @@
     "frameworksBackend": {
       "region": "us-central1",
       "maxInstances": 2,
-      "memory": "512MiB"
+      "memory": "512MiB",
+      "serviceAccount": "harbor-ssr@mootek-consulting.iam.gserviceaccount.com"
     }
   },
   "firestore": {
