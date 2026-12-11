@@ -7,7 +7,13 @@ import { historyEnabled } from "@/db";
 import { getAfternoonHistory } from "@/db/history";
 import { DEFAULT_TZ_FALLBACK } from "@/lib/history";
 
-export const revalidate = 1800;
+// Let Firebase Hosting's CDN answer repeat views for 30 minutes. This is a dynamic route handler
+// (no generateStaticParams), so Next sends no Cache-Control of its own and Hosting defaults to
+// `private`: every view reached the function and Neon. (An `export const revalidate` here has
+// no runtime effect, which is why this is an explicit header.) Safe to share: the payload is the
+// same for everyone — the browser re-rates it per boat and skill — and reads no cookies. Cost:
+// today's afternoon, and `today` around local midnight, can lag by up to 30 minutes.
+const SHARED_CACHE = "public, max-age=300, s-maxage=1800";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -28,5 +34,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     day: "2-digit",
   }).format(new Date());
 
-  return Response.json({ enabled: true, days, today });
+  // Don't pin an empty answer: a harbor with no afternoon rows yet (newly added) should show its
+  // first day without a 30-minute lag. (A failed query throws, so it is an uncached 500.)
+  const headers = days.length ? { "Cache-Control": SHARED_CACHE } : undefined;
+  return Response.json({ enabled: true, days, today }, { headers });
 }
