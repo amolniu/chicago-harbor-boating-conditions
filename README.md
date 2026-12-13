@@ -323,6 +323,19 @@ Firebase ignores `next build`'s exit code, so run `npm run build` first and chec
   a server each). If the deploy output says `Unable to bundle next.config.mjs`, firebase-tools
   shipped the config unbundled — the site still works, without the patch. `npm test` fails if a
   Next upgrade drops `prepare()`/`getInit()` or lets `getInit()` succeed before `prepare()`.
+- **The function's dependencies are generated from ours:** firebase-tools writes the function's
+  `package.json` from this one — it drops `scripts` and `devDependencies`, keeps everything else
+  (`overrides` included), and adds `firebase-frameworks ^0.11.0`, `firebase-functions ^6.0.1` and
+  `firebase-admin ^11.11.1` only where we don't list them. That is the only reason
+  `firebase-admin` is in our `dependencies`: the app never imports it, but the deployed adapter
+  loads it (`firebase-functions`, and firebase-frameworks' session middleware, which is on
+  because the app uses the Firebase JS SDK). Keep it at `^13` — firebase-frameworks 0.11.8 and
+  firebase-functions 6 accept nothing newer, and a peer conflict fails the Cloud Build install.
+  The `overrides` lift transitive packages those caps hold back (`cookie` under
+  firebase-frameworks, `uuid` under firebase-admin, `@grpc/grpc-js` under the Firestore SDK);
+  drop each once its parent ships the fix. Cloud Build prints only the function tree's
+  vulnerability *count*; for the advisories, run `npm audit --omit=dev` in
+  `.firebase/chicago-harbor-sailing/functions` after a deploy or `npm run deploy -- --dry-run`.
 - **Old versions stay reachable:** every deploy pins its Hosting version to a Cloud Run traffic
   tag (`fh-<version>`), and the previous tags are never removed, so old revisions — with their
   old code, config and runtime account — still answer at `https://fh-<version>---ssrchicagoharborsailing-….run.app`.
