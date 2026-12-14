@@ -50,8 +50,17 @@ export interface StormHourly {
   gustKt: number[]; // kt
 }
 
+// Reused per timezone: every Intl.DateTimeFormat holds ICU data in native memory the GC barely
+// sees (see localDate() in lib/history.ts), and the server classifies every storm cell per request.
+const hourFormatters = new Map<string, Intl.DateTimeFormat>();
+
 function fmtHour(ms: number, tz: string): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hour12: true }).format(new Date(ms));
+  let f = hourFormatters.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hour12: true });
+    hourFormatters.set(tz, f);
+  }
+  return f.format(new Date(ms));
 }
 
 /** Pure classifier: hourly HRRR fields → storm outlook. `tz` localizes the headline

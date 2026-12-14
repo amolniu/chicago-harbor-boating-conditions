@@ -90,15 +90,19 @@ describe("localDate", () => {
   });
 
   it("builds one formatter per timezone, not one per row (the out-of-memory fix)", () => {
-    // Each Intl.DateTimeFormat holds ICU data in native memory the GC barely sees; one per
-    // row of a ~2,700-row history request took the 512 MiB function down. Count real
-    // constructions with a zone no other test uses, so the module cache starts cold.
+    // Each Intl.DateTimeFormat holds ~29 KiB of ICU data in native memory the GC barely sees;
+    // one per row of a ~2,700-row history request is ~75 MiB. Count real constructions (with or
+    // without `new`) using a zone no other test uses, so the module cache starts cold.
     const Original = Intl.DateTimeFormat;
     let built = 0;
     Intl.DateTimeFormat = new Proxy(Original, {
       construct(target, args, newTarget) {
         built++;
         return Reflect.construct(target, args, newTarget);
+      },
+      apply(target, thisArg, args) {
+        built++;
+        return Reflect.apply(target, thisArg, args);
       },
     });
     try {

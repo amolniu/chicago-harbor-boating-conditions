@@ -427,18 +427,23 @@ poll and the backfill idempotent. The schema is applied with `npm run db:push` �
 are committed. ⚠️ On a populated database, never accept drizzle-kit's offer to truncate a table.
 
 A history request (`/api/harbor/<id>/history`) reads every afternoon snapshot for the harbor —
-about 2,700 rows (~460 KB) per harbor in December 2026, growing toward ~9,600 once the 400-day
-window fills — and summarises them into one row per day. **That summary must reuse one date
-formatter per timezone** (`localDate()` in `lib/history.ts`). It used to build an
-`Intl.DateTimeFormat` per row, and each one holds ICU calendar and timezone data in native
-memory that V8's heap accounting barely sees, so the garbage collector never felt pressure to
-free it. That was the out-of-memory kills of 2026-12-11: an instance died after ~22 history
-requests. Measured on the deployed bundle against the real database (2026-12-14), 30 requests
-took the process from 100 MiB to 1 GiB while the JavaScript heap stayed near 40 MiB; with
-reused formatters memory stayed flat at about 130 MiB and requests ran 5× faster. A V8 heap cap
-(`--max-old-space-size`) does nothing for this kind of growth. Keep formatter construction out of
-per-item loops on the server; `lib/history.test.ts` fails if `summarizeAfternoons` builds more
-than one formatter per timezone.
+about 2,700 rows per harbor in December 2026 (~460 KB as JSON), growing toward ~9,600 once the
+400-day window fills — and summarises them into one row per day. Non-empty answers are
+CDN-cached for 30 minutes (`s-maxage=1800`), but every harbor is its own cache entry, so a visitor
+or crawler flicking through harbors still reaches the function each time.
+
+**That summary must reuse one date formatter per timezone** (`localDate()` in `lib/history.ts`).
+It used to build an `Intl.DateTimeFormat` per row. Each one holds ~29 KiB of ICU calendar and
+timezone data in native memory that V8's heap accounting barely sees, so only an occasional full
+garbage collection frees it: ~75 MiB per request. Reproduced on the deployed function bundle
+against the real database (2026-12-14, on Windows), 30 history requests drove the process in a
+sawtooth to a 1,035 MiB peak while the JavaScript heap stayed between 36 and 63 MiB; with reused
+formatters memory levelled off about 30 MiB above idle and requests ran 5× faster. That is very
+likely why instances died after 22–31 history requests on 2026-12-11 — confirm after the fix is
+deployed that a burst of history requests leaves no `Memory limit` log lines. A V8 heap cap
+(`--max-old-space-size`) does nothing for this kind of growth. On the server, keep `Intl` object
+construction out of per-row and per-item loops; `lib/history.test.ts` fails if
+`summarizeAfternoons` constructs more than one `Intl.DateTimeFormat` per timezone.
 
 ## Adding a harbor
 
