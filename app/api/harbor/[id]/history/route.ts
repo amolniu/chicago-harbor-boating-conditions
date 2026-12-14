@@ -5,7 +5,7 @@
 import { getHarbor } from "@/lib/harbors";
 import { historyEnabled } from "@/db";
 import { getAfternoonHistory } from "@/db/history";
-import { DEFAULT_TZ_FALLBACK } from "@/lib/history";
+import { DEFAULT_TZ_FALLBACK, localDate } from "@/lib/history";
 
 // Let Firebase Hosting's CDN answer repeat views for 30 minutes. This is a dynamic route handler
 // (no generateStaticParams), so Next sends no Cache-Control of its own and Hosting defaults to
@@ -26,13 +26,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
   const days = (await getAfternoonHistory(harbor)) ?? [];
   // "Today" in the harbor's own timezone, so the streak window and the percentile
-  // agree with what the person standing at that harbor calls today.
-  const today = new Intl.DateTimeFormat("en-CA", {
-    timeZone: harbor.timezone ?? DEFAULT_TZ_FALLBACK,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+  // agree with what the person standing at that harbor calls today. Same formatter
+  // (and format) that dated the days above.
+  const today = localDate(new Date(), harbor.timezone ?? DEFAULT_TZ_FALLBACK);
 
   // Don't pin an empty answer: a harbor with no afternoon rows yet (newly added) should show its
   // first day without a 30-minute lag. (A failed query throws, so it is an uncached 500.)

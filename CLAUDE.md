@@ -53,6 +53,10 @@ paddleboards too (`BoatProfile.craft`), and the copy is deliberately craft-neutr
   `health.ts` fetches them. Same shape as `history.ts` (pure) vs `db/history.ts` (queries). It is
   what makes both unit-testable without network.
 - Units are normalized at the edge to **knots / feet / °F** (`lib/units.ts`). NDBC is metric.
+- Never build an `Intl.DateTimeFormat` (or any `Intl` object) per item in a loop — reuse one per
+  timezone, as `localDate()` in `lib/history.ts` does. Each holds ICU data in native memory the GC
+  barely sees; one per row of a history request is what OOM-killed the 512 MiB function
+  (README › History database).
 - The browser is the source of truth for personalization; the server stores only a single
   **baseline** status (default sailor) for history.
 

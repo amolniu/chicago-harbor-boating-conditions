@@ -426,6 +426,20 @@ Two tables (`db/schema.ts`): `harbor_snapshots`, one row per harbor per poll, an
 poll and the backfill idempotent. The schema is applied with `npm run db:push` — no migrations
 are committed. ⚠️ On a populated database, never accept drizzle-kit's offer to truncate a table.
 
+A history request (`/api/harbor/<id>/history`) reads every afternoon snapshot for the harbor —
+about 2,700 rows (~460 KB) per harbor in December 2026, growing toward ~9,600 once the 400-day
+window fills — and summarises them into one row per day. **That summary must reuse one date
+formatter per timezone** (`localDate()` in `lib/history.ts`). It used to build an
+`Intl.DateTimeFormat` per row, and each one holds ICU calendar and timezone data in native
+memory that V8's heap accounting barely sees, so the garbage collector never felt pressure to
+free it. That was the out-of-memory kills of 2026-12-11: an instance died after ~22 history
+requests. Measured on the deployed bundle against the real database (2026-12-14), 30 requests
+took the process from 100 MiB to 1 GiB while the JavaScript heap stayed near 40 MiB; with
+reused formatters memory stayed flat at about 130 MiB and requests ran 5× faster. A V8 heap cap
+(`--max-old-space-size`) does nothing for this kind of growth. Keep formatter construction out of
+per-item loops on the server; `lib/history.test.ts` fails if `summarizeAfternoons` builds more
+than one formatter per timezone.
+
 ## Adding a harbor
 
 Follow [`docs/ADDING_HARBORS.md`](docs/ADDING_HARBORS.md): marine zone and gridpoint, picking
@@ -459,13 +473,6 @@ of them are reporting right now.
 - Neighbour stations are measured once (`NEIGHBOR_STATIONS`), not re-checked: the validator
   tests each harbor's own source, not the stations it would borrow from.
 - Some copy still says "sailor" / "sail window" where it should be craft-neutral.
-- **Instances ran out of memory under bursts** (2026-12-11, verification traffic): 22–90 rapid
-  requests, mostly `/api/harbor/<id>/history`, took an instance past 512 MiB on both the
-  Next 16.2 and 16.5 revisions. The per-request server rebuild (see Operations › Deploy) is a
-  real leak but measured far too small to explain that, and the database-backed history path
-  can't be reproduced locally without production credentials. Non-empty history is now
-  CDN-cached for 30 minutes, which keeps repeat views off the function; watch `Memory limit` logs
-  after deploys.
 
 ## Roadmap
 

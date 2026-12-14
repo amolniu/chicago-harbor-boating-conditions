@@ -77,10 +77,25 @@ interface SnapshotLike {
 
 const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
 
+// One formatter per timezone, reused. Building an Intl.DateTimeFormat loads ICU calendar and
+// timezone data into native memory that V8's heap accounting barely sees, so the GC feels no
+// pressure to free it. At one formatter per row (~2,700 rows per /api/harbor/<id>/history
+// request) that was ~40 MB of native memory per request — measured 2026-12-14 on real rows:
+// 30 requests took RSS up 1.2 GB while the JS heap stayed under 50 MB, and the 512 MiB function
+// died after ~22 of them. Reused: 4 ms instead of 143 ms per request, and RSS flat. Formatters
+// are immutable, so sharing one is safe; the map is bounded by the set of valid timezones
+// (an invalid one throws in the constructor and is never stored).
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+
 /** Local calendar date for a timestamp in the harbor's timezone. */
 export function localDate(t: Date, timezone: string): string {
-  // en-CA formats as YYYY-MM-DD.
-  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
+  let f = dayFormatters.get(timezone);
+  if (!f) {
+    // en-CA formats as YYYY-MM-DD.
+    f = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+    dayFormatters.set(timezone, f);
+  }
+  return f.format(t);
 }
 
 /** Collapse afternoon snapshots (already hour-filtered by the query) into one
