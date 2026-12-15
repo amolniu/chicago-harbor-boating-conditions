@@ -426,6 +426,25 @@ Two tables (`db/schema.ts`): `harbor_snapshots`, one row per harbor per poll, an
 poll and the backfill idempotent. The schema is applied with `npm run db:push` — no migrations
 are committed. ⚠️ On a populated database, never accept drizzle-kit's offer to truncate a table.
 
+A history request (`/api/harbor/<id>/history`) reads every afternoon snapshot for the harbor —
+about 2,700 rows per harbor in December 2026 (~460 KB as JSON), growing toward ~9,600 once the
+400-day window fills — and summarises them into one row per day. Non-empty answers are
+CDN-cached for 30 minutes (`s-maxage=1800`), but every harbor is its own cache entry, so a visitor
+or crawler flicking through harbors still reaches the function each time.
+
+**That summary must reuse one date formatter per timezone** (`localDate()` in `lib/history.ts`).
+It used to build an `Intl.DateTimeFormat` per row. Each one holds ~29 KiB of ICU calendar and
+timezone data in native memory that V8's heap accounting barely sees, so only an occasional full
+garbage collection frees it: ~75 MiB per request. Reproduced on the deployed function bundle
+against the real database (2026-12-14, on Windows), 30 history requests drove the process in a
+sawtooth to a 1,035 MiB peak while the JavaScript heap stayed between 36 and 63 MiB; with reused
+formatters memory levelled off about 30 MiB above idle and requests ran 5× faster. That is very
+likely why instances died after 22–31 history requests on 2026-12-11 — confirm after the fix is
+deployed that a burst of history requests leaves no `Memory limit` log lines. A V8 heap cap
+(`--max-old-space-size`) does nothing for this kind of growth. On the server, keep `Intl` object
+construction out of per-row and per-item loops; `lib/history.test.ts` fails if
+`summarizeAfternoons` constructs more than one `Intl.DateTimeFormat` per timezone.
+
 ## Adding a harbor
 
 Follow [`docs/ADDING_HARBORS.md`](docs/ADDING_HARBORS.md): marine zone and gridpoint, picking
@@ -459,13 +478,6 @@ of them are reporting right now.
 - Neighbour stations are measured once (`NEIGHBOR_STATIONS`), not re-checked: the validator
   tests each harbor's own source, not the stations it would borrow from.
 - Some copy still says "sailor" / "sail window" where it should be craft-neutral.
-- **Instances ran out of memory under bursts** (2026-12-11, verification traffic): 22–90 rapid
-  requests, mostly `/api/harbor/<id>/history`, took an instance past 512 MiB on both the
-  Next 16.2 and 16.5 revisions. The per-request server rebuild (see Operations › Deploy) is a
-  real leak but measured far too small to explain that, and the database-backed history path
-  can't be reproduced locally without production credentials. Non-empty history is now
-  CDN-cached for 30 minutes, which keeps repeat views off the function; watch `Memory limit` logs
-  after deploys.
 
 ## Roadmap
 

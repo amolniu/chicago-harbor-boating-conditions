@@ -3,6 +3,7 @@ import {
   circularMeanDeg,
   worstAdvisory,
   summarizeAfternoons,
+  localDate,
   rateDay,
   greenStreak,
   roughnessPercentile,
@@ -67,6 +68,60 @@ describe("summarizeAfternoons", () => {
     expect(jul10.advisory).toBe("small_craft");
     expect(jul10.samples).toBe(2);
     expect(days[0].waveFt).toBeNull(); // missing fields stay null, not 0
+  });
+});
+
+describe("localDate", () => {
+  it("dates an instant in each harbor's own zone, even when zones alternate", () => {
+    // 04:30Z on Jul 11 is 11:30 PM Jul 10 in Chicago (CDT) but 12:30 AM Jul 11 in Detroit (EDT).
+    const t = new Date("2026-07-11T04:30:00Z");
+    expect(localDate(t, "America/Chicago")).toBe("2026-07-10");
+    expect(localDate(t, "America/Detroit")).toBe("2026-07-11");
+    expect(localDate(t, "America/Chicago")).toBe("2026-07-10"); // a reused formatter keeps its own zone
+  });
+
+  it("follows daylight-saving changes rather than a fixed offset", () => {
+    // 05:30Z is 11:30 PM CST before DST starts (Mar 8 2026) and 12:30 AM CDT after it.
+    expect(localDate(new Date("2026-03-08T05:30:00Z"), "America/Chicago")).toBe("2026-03-07");
+    expect(localDate(new Date("2026-03-09T05:30:00Z"), "America/Chicago")).toBe("2026-03-09");
+    // ...and back again after DST ends on Nov 1 2026 (05:30Z: 12:30 AM CDT, then 11:30 PM CST).
+    expect(localDate(new Date("2026-10-31T05:30:00Z"), "America/Chicago")).toBe("2026-10-31");
+    expect(localDate(new Date("2026-11-02T05:30:00Z"), "America/Chicago")).toBe("2026-11-01");
+  });
+
+  it("builds one formatter per timezone, not one per row (the out-of-memory fix)", () => {
+    // Each Intl.DateTimeFormat holds ~29 KiB of ICU data in native memory the GC barely sees;
+    // one per row of a ~2,700-row history request is ~75 MiB. Count real constructions (with or
+    // without `new`) using a zone no other test uses, so the module cache starts cold.
+    const Original = Intl.DateTimeFormat;
+    let built = 0;
+    Intl.DateTimeFormat = new Proxy(Original, {
+      construct(target, args, newTarget) {
+        built++;
+        return Reflect.construct(target, args, newTarget);
+      },
+      apply(target, thisArg, args) {
+        built++;
+        return Reflect.apply(target, thisArg, args);
+      },
+    });
+    try {
+      const rows = Array.from({ length: 500 }, (_, i) => ({
+        takenAt: new Date(Date.UTC(2026, 6, 1 + Math.floor(i / 20), 19, i % 20)),
+        windKt: 10, windDir: 180, gustKt: null, waveFt: null, wavePeriodS: null, waveDir: null, waterTempF: null, advisory: "none",
+      }));
+      expect(summarizeAfternoons(rows, "America/Denver")).toHaveLength(25);
+      expect(built).toBe(1);
+      summarizeAfternoons(rows, "America/Denver");
+      expect(built).toBe(1);
+    } finally {
+      Intl.DateTimeFormat = Original;
+    }
+  });
+
+  it("still rejects an invalid timezone every time instead of caching a broken formatter", () => {
+    expect(() => localDate(new Date(), "Not/AZone")).toThrow(RangeError);
+    expect(() => localDate(new Date(), "Not/AZone")).toThrow(RangeError);
   });
 });
 
